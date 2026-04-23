@@ -15,77 +15,77 @@ import plotly.graph_objects as go
 from sklearn.linear_model import LinearRegression
 from sklearn.cluster import KMeans
 
-# ----------------------------
+
 # Налаштування сторінки
-# ----------------------------
+
 st.set_page_config(
-    page_title="Smartphone Behavior Dashboard",
-    page_icon="📱",
+    page_title="Teen Mental Health Dashboard",
+    page_icon="🧠",
     layout="wide",
     initial_sidebar_state="expanded"
 )
 
-DATA_PATH = "Smartphone_Usage_And_Addiction_Analysis_7500_Rows.csv"
-
-# ----------------------------
 # Завантаження даних
-# ----------------------------
-@st.cache_data
-def load_data(path: str) -> pd.DataFrame:
-    data = pd.read_csv(path)
+DATA_PATH = "Teen_Mental_Health_Dataset.csv"
 
-    # Додаткові похідні ознаки
-    data["age_group"] = pd.cut(
-        data["age"],
-        bins=[0, 17, 22, 30, 45, 100],
-        labels=["<18", "18-22", "23-30", "31-45", "46+"]
+@st.cache_data
+def load_data(path):
+    df = pd.read_csv(path)
+
+    # Додаткові похідні змінні
+    df["age_group"] = pd.cut(
+        df["age"],
+        bins=[0, 14, 16, 18, 25],
+        labels=["13-14", "15-16", "17-18", "19+"]
     )
 
-    data["total_non_work_fun_hours"] = data["social_media_hours"] + data["gaming_hours"]
-    data["usage_balance"] = data["daily_screen_time_hours"] - data["sleep_hours"]
-    data["is_addicted_text"] = data["addicted_label"].map({0: "No", 1: "Yes"})
+    df["depression_text"] = df["depression_label"].map({0: "No", 1: "Yes"})
+    df["night_screen_ratio"] = df["screen_time_before_sleep"] / (df["daily_social_media_hours"] + 0.1)
 
-    return data
+    return df
 
 df = load_data(DATA_PATH)
 
-# ----------------------------
-# SIDEBAR
-# ----------------------------
+
+# SIDEBAR: Панель фільтрації
 st.sidebar.title("🎛️ Панель фільтрації")
 
 st.sidebar.markdown("""
-**Інструкція:**
-Оберіть параметри фільтрації, перегляньте таблицю та графіки.
-У додатку реалізовано візуалізації, регресійну модель та кластеризацію.
+### Інструкція
+Оберіть потрібні параметри у фільтрах.
+Після цього в основній частині ви побачите:
+- таблицю відфільтрованих результатів;
+- графіки;
+- регресійну модель;
+- кластеризацію.
 """)
 
-# 1) Один вибір зі списку
-single_gender = st.sidebar.selectbox(
-    "Один вибір: стать для акценту",
-    options=["Усі"] + sorted(df["gender"].dropna().unique().tolist())
+# Один вибір зі списку
+selected_platform = st.sidebar.selectbox(
+    "Один вибір: платформа",
+    options=["Усі"] + sorted(df["platform_usage"].dropna().unique().tolist())
 )
 
-# 2) Кілька виборів
-stress_filter = st.sidebar.multiselect(
-    "Кілька виборів: рівень стресу",
-    options=sorted(df["stress_level"].dropna().unique()),
-    default=sorted(df["stress_level"].dropna().unique())
+# Кілька виборів
+selected_gender = st.sidebar.multiselect(
+    "Кілька виборів: стать",
+    options=sorted(df["gender"].dropna().unique().tolist()),
+    default=sorted(df["gender"].dropna().unique().tolist())
 )
 
-addiction_filter = st.sidebar.multiselect(
-    "Кілька виборів: рівень залежності",
-    options=sorted(df["addiction_level"].dropna().unique()),
-    default=sorted(df["addiction_level"].dropna().unique())
+selected_social_level = st.sidebar.multiselect(
+    "Кілька виборів: рівень соціальної взаємодії",
+    options=sorted(df["social_interaction_level"].dropna().unique().tolist()),
+    default=sorted(df["social_interaction_level"].dropna().unique().tolist())
 )
 
-# 3) Вибір одного варіанту з декількох (radio)
-impact_choice = st.sidebar.radio(
-    "Вибір одного варіанту: вплив на навчання / роботу",
-    options=["Усі"] + sorted(df["academic_work_impact"].dropna().unique().tolist())
+# Radio-кнопки
+depression_option = st.sidebar.radio(
+    "Вибір одного варіанту: наявність депресії",
+    options=["Усі", "No", "Yes"]
 )
 
-# додатковий числовий фільтр
+# Додаткові числові фільтри
 age_range = st.sidebar.slider(
     "Діапазон віку",
     min_value=int(df["age"].min()),
@@ -93,77 +93,70 @@ age_range = st.sidebar.slider(
     value=(int(df["age"].min()), int(df["age"].max()))
 )
 
-screen_limit = st.sidebar.slider(
-    "Максимальний daily screen time",
-    min_value=float(df["daily_screen_time_hours"].min()),
-    max_value=float(df["daily_screen_time_hours"].max()),
-    value=float(df["daily_screen_time_hours"].max()),
-    step=0.5
+stress_range = st.sidebar.slider(
+    "Рівень стресу",
+    min_value=int(df["stress_level"].min()),
+    max_value=int(df["stress_level"].max()),
+    value=(int(df["stress_level"].min()), int(df["stress_level"].max()))
 )
 
-# 4) Прапорець
-show_only_addicted = st.sidebar.checkbox("Показати лише користувачів із ознакою залежності", value=False)
+# Прапорець
+show_high_addiction_only = st.sidebar.checkbox(
+    "Показати лише користувачів із високим рівнем залежності (>=7)",
+    value=False
+)
+
 show_regression = st.sidebar.checkbox("Показати регресійну модель", value=True)
 show_clustering = st.sidebar.checkbox("Показати кластеризацію", value=True)
 
-# ----------------------------
-# ФІЛЬТРАЦІЯ
-# ----------------------------
+
+# Фільтрація даних
+
 filtered = df.copy()
 
 filtered = filtered[
-    filtered["stress_level"].isin(stress_filter) &
-    filtered["addiction_level"].isin(addiction_filter) &
-    filtered["age"].between(age_range[0], age_range[1]) &
-    (filtered["daily_screen_time_hours"] <= screen_limit)
+    (filtered["gender"].isin(selected_gender)) &
+    (filtered["social_interaction_level"].isin(selected_social_level)) &
+    (filtered["age"].between(age_range[0], age_range[1])) &
+    (filtered["stress_level"].between(stress_range[0], stress_range[1]))
 ]
 
-if single_gender != "Усі":
-    filtered = filtered[filtered["gender"] == single_gender]
+if selected_platform != "Усі":
+    filtered = filtered[filtered["platform_usage"] == selected_platform]
 
-if impact_choice != "Усі":
-    filtered = filtered[filtered["academic_work_impact"] == impact_choice]
+if depression_option != "Усі":
+    filtered = filtered[filtered["depression_text"] == depression_option]
 
-if show_only_addicted:
-    filtered = filtered[filtered["addicted_label"] == 1]
+if show_high_addiction_only:
+    filtered = filtered[filtered["addiction_level"] >= 7]
 
-# ----------------------------
-# ГОЛОВНА ЧАСТИНА
-# ----------------------------
-st.title("📱 Дашборд аналізу використання смартфонів")
-st.subheader(f"Відфільтровано записів: {filtered.shape[0]}")
+
+# Головна частина
+
+st.title("Teen Mental Health Dashboard")
+st.subheader(f"Кількість записів після фільтрації: {filtered.shape[0]}")
 
 if filtered.empty:
-    st.warning("За поточними фільтрами немає даних. Змініть параметри у лівій панелі.")
+    st.warning("Немає даних за вибраними фільтрами. Змініть параметри у sidebar.")
     st.stop()
 
 # KPI
-col1, col2, col3, col4 = st.columns(4)
-col1.metric("Сер. screen time", f"{filtered['daily_screen_time_hours'].mean():.2f} год")
-col2.metric("Сер. sleep time", f"{filtered['sleep_hours'].mean():.2f} год")
-col3.metric("Сер. notifications/day", f"{filtered['notifications_per_day'].mean():.1f}")
-col4.metric("Частка addicted", f"{filtered['addicted_label'].mean()*100:.1f}%")
+k1, k2, k3, k4 = st.columns(4)
+k1.metric("Середній stress level", f"{filtered['stress_level'].mean():.2f}")
+k2.metric("Середній anxiety level", f"{filtered['anxiety_level'].mean():.2f}")
+k3.metric("Середній addiction level", f"{filtered['addiction_level'].mean():.2f}")
+k4.metric("Частка depression", f"{filtered['depression_label'].mean() * 100:.1f}%")
 
-# Завантаження даних
-csv_data = filtered.to_csv(index=False).encode("utf-8")
-st.download_button(
-    label="⬇️ Завантажити CSV",
-    data=csv_data,
-    file_name="filtered_smartphone_data.csv",
-    mime="text/csv"
-)
+
+# Таблиця з можливістю вибору колонок
 
 st.markdown("---")
-
-# ----------------------------
-# ТАБЛИЦЯ З ВИБОРОМ КОЛОНОК
-# ----------------------------
-st.subheader("📋 Таблиця результатів")
+st.subheader("Таблиця результатів")
 
 default_columns = [
-    "user_id", "age", "gender", "daily_screen_time_hours",
-    "social_media_hours", "sleep_hours", "stress_level",
-    "addiction_level", "is_addicted_text"
+    "age", "gender", "platform_usage", "daily_social_media_hours",
+    "sleep_hours", "stress_level", "anxiety_level",
+    "addiction_level", "depression_text"
 ]
 
 selected_columns = st.multiselect(
@@ -175,14 +168,22 @@ selected_columns = st.multiselect(
 if selected_columns:
     st.dataframe(filtered[selected_columns], use_container_width=True)
 else:
-    st.info("Оберіть хоча б одну колонку для відображення таблиці.")
+    st.info("Оберіть хоча б одну колонку.")
+
+# Кнопка завантаження таблиці
+csv_data = filtered.to_csv(index=False).encode("utf-8")
+st.download_button(
+    label="⬇️ Завантажити результати CSV",
+    data=csv_data,
+    file_name="filtered_teen_mental_health.csv",
+    mime="text/csv"
+)
+
+
+# Графічне представлення
 
 st.markdown("---")
-
-# ----------------------------
-# ГРАФІКИ (мінімум 3 типи)
-# ----------------------------
-st.subheader("📊 Графічне представлення даних")
+st.subheader("Графічне представлення")
 
 tab1, tab2, tab3 = st.tabs(["Розподіли", "Порівняння", "Зв'язки"])
 
@@ -190,72 +191,65 @@ with tab1:
     c1, c2 = st.columns(2)
 
     with c1:
-        # 1 тип: гістограма
+        # гістограма
         fig_hist = px.histogram(
             filtered,
-            x="age",
+            x="daily_social_media_hours",
             nbins=20,
-            color="is_addicted_text",
+            color="depression_text",
             barmode="overlay",
-            title="Розподіл віку та ознаки залежності"
+            title="Розподіл daily social media hours"
         )
         st.plotly_chart(fig_hist, use_container_width=True)
 
     with c2:
-        # 2 тип: bar chart
-        addiction_by_gender = (
-            filtered.groupby("gender", as_index=False)["addicted_label"]
+        # стовпчикова діаграма
+        depression_by_platform = (
+            filtered.groupby("platform_usage", as_index=False)["depression_label"]
             .mean()
-            .rename(columns={"addicted_label": "share"})
         )
-        addiction_by_gender["share"] *= 100
+        depression_by_platform["depression_label"] *= 100
 
         fig_bar = px.bar(
-            addiction_by_gender,
-            x="gender",
-            y="share",
-            text="share",
-            title="Частка залежних за статтю (%)"
+            depression_by_platform,
+            x="platform_usage",
+            y="depression_label",
+            color="platform_usage",
+            title="Частка депресії за платформами (%)"
         )
-        fig_bar.update_traces(texttemplate="%{text:.1f}", textposition="outside")
         st.plotly_chart(fig_bar, use_container_width=True)
 
 with tab2:
     c1, c2 = st.columns(2)
 
     with c1:
-        screen_by_stress = (
-            filtered.groupby("stress_level", as_index=False)["daily_screen_time_hours"]
-            .mean()
-            .sort_values("daily_screen_time_hours", ascending=False)
+        # box plot
+        fig_box = px.box(
+            filtered,
+            x="gender",
+            y="stress_level",
+            color="gender",
+            title="Розподіл stress level за статтю"
         )
-
-        fig_stress = px.bar(
-            screen_by_stress,
-            x="stress_level",
-            y="daily_screen_time_hours",
-            color="stress_level",
-            title="Середній screen time за рівнем стресу"
-        )
-        st.plotly_chart(fig_stress, use_container_width=True)
+        st.plotly_chart(fig_box, use_container_width=True)
 
     with c2:
-        # 3 тип: line chart
-        by_age_group = (
+        # line chart
+        age_group_stats = (
             filtered.groupby("age_group", as_index=False)[
-                ["social_media_hours", "gaming_hours", "work_study_hours"]
+                ["stress_level", "anxiety_level", "addiction_level"]
             ]
             .mean()
-            .melt(id_vars="age_group", var_name="activity", value_name="hours")
+            .melt(id_vars="age_group", var_name="indicator", value_name="value")
         )
 
         fig_line = px.line(
-            by_age_group,
+            age_group_stats,
             x="age_group",
-            y="hours",
-            color="activity",
+            y="value",
+            color="indicator",
             markers=True,
-            title="Середні години активності за віковими групами"
+            title="Середні показники за віковими групами"
         )
         st.plotly_chart(fig_line, use_container_width=True)
 
@@ -263,90 +257,89 @@ with tab3:
     c1, c2 = st.columns(2)
 
     with c1:
-        # 4 тип: scatter
+        # scatter plot
         fig_scatter = px.scatter(
             filtered,
-            x="social_media_hours",
-            y="daily_screen_time_hours",
-            color="addiction_level",
-            size="notifications_per_day",
-            hover_data=["age", "gender", "sleep_hours"],
-            title="Social media hours vs Daily screen time"
+            x="daily_social_media_hours",
+            y="anxiety_level",
+            color="depression_text",
+            size="addiction_level",
+            hover_data=["age", "gender", "platform_usage"],
+            title="Social media hours vs Anxiety level"
         )
         st.plotly_chart(fig_scatter, use_container_width=True)
 
     with c2:
-        # 5 тип: heatmap
+        # heatmap
         corr_cols = [
-            "age", "daily_screen_time_hours", "social_media_hours", "gaming_hours",
-            "work_study_hours", "sleep_hours", "notifications_per_day",
-            "app_opens_per_day", "weekend_screen_time", "addicted_label",
-            "total_non_work_fun_hours", "usage_balance"
+            "age", "daily_social_media_hours", "sleep_hours",
+            "screen_time_before_sleep", "academic_performance",
+            "physical_activity", "stress_level", "anxiety_level",
+            "addiction_level", "depression_label", "night_screen_ratio"
         ]
-        corr_df = filtered[corr_cols].corr(numeric_only=True)
 
-        fig_corr = px.imshow(
-            corr_df,
+        corr_matrix = filtered[corr_cols].corr(numeric_only=True)
+
+        fig_heatmap = px.imshow(
+            corr_matrix,
             text_auto=".2f",
             aspect="auto",
             title="Кореляційна матриця"
         )
-        st.plotly_chart(fig_corr, use_container_width=True)
+        st.plotly_chart(fig_heatmap, use_container_width=True)
+
+-
+# Моделі: регресія + кластеризація
 
 st.markdown("---")
+st.subheader("Аналітичні моделі")
 
-# ----------------------------
-# РЕГРЕСІЯ / КЛАСТЕРИЗАЦІЯ
-# ----------------------------
-st.subheader("🤖 Моделі")
+left_col, right_col = st.columns(2)
 
-left_model, right_model = st.columns(2)
+numeric_cols = filtered.select_dtypes(include=np.number).columns.tolist()
 
-numeric_columns = filtered.select_dtypes(include=np.number).columns.tolist()
-
-with left_model:
+with left_col:
     st.markdown("### Лінійна регресія")
 
     x_var = st.selectbox(
-        "Оберіть X для регресії",
-        numeric_columns,
-        index=numeric_columns.index("notifications_per_day") if "notifications_per_day" in numeric_columns else 0
+        "Оберіть незалежну змінну (X)",
+        options=numeric_cols,
+        index=numeric_cols.index("daily_social_media_hours") if "daily_social_media_hours" in numeric_cols else 0
     )
 
     y_var = st.selectbox(
-        "Оберіть Y для регресії",
-        numeric_columns,
-        index=numeric_columns.index("daily_screen_time_hours") if "daily_screen_time_hours" in numeric_columns else 1
+        "Оберіть залежну змінну (Y)",
+        options=numeric_cols,
+        index=numeric_cols.index("anxiety_level") if "anxiety_level" in numeric_cols else 1
     )
 
     if show_regression:
-        reg_data = filtered[[x_var, y_var]].dropna()
+        reg_df = filtered[[x_var, y_var]].dropna()
 
-        if reg_data.shape[0] >= 2:
+        if len(reg_df) >= 2:
+            X = reg_df[[x_var]]
+            y = reg_df[y_var]
+
             model = LinearRegression()
-            X = reg_data[[x_var]]
-            y = reg_data[y_var]
-
             model.fit(X, y)
-            reg_data["prediction"] = model.predict(X)
+            reg_df["prediction"] = model.predict(X)
 
             coef = model.coef_[0]
             intercept = model.intercept_
             r2 = model.score(X, y)
 
-            st.markdown(f"**Коефіцієнт:** {coef:.4f}")
-            st.markdown(f"**Перетин:** {intercept:.4f}")
+            st.markdown(f"**Коефіцієнт регресії:** {coef:.4f}")
+            st.markdown(f"**Вільний член:** {intercept:.4f}")
             st.markdown(f"**R²:** {r2:.4f}")
 
             fig_reg = px.scatter(
-                reg_data,
+                reg_df,
                 x=x_var,
                 y=y_var,
-                title=f"Регресія: {y_var} ~ {x_var}",
-                opacity=0.7
+                title=f"Регресійна модель: {y_var} ~ {x_var}"
             )
 
-            line_df = reg_data.sort_values(x_var)
+            line_df = reg_df.sort_values(x_var)
             fig_reg.add_trace(
                 go.Scatter(
                     x=line_df[x_var],
@@ -360,35 +353,39 @@ with left_model:
         else:
             st.warning("Недостатньо даних для побудови регресії.")
 
-with right_model:
-    st.markdown("### Кластеризація (KMeans)")
+with right_col:
+    st.markdown("### Кластеризація KMeans")
 
     if show_clustering:
-        cluster_features = ["daily_screen_time_hours", "social_media_hours", "sleep_hours"]
-        cluster_data = filtered[cluster_features].dropna()
+        cluster_features = [
+            "daily_social_media_hours",
+            "sleep_hours",
+            "stress_level",
+            "anxiety_level"
+        ]
 
-        if cluster_data.shape[0] >= 3:
+        cluster_df = filtered[cluster_features].dropna()
+
+        if len(cluster_df) >= 3:
             kmeans = KMeans(n_clusters=3, random_state=42, n_init=10)
-            cluster_labels = kmeans.fit_predict(cluster_data)
+            cluster_labels = kmeans.fit_predict(cluster_df)
 
-            cluster_plot = cluster_data.copy()
+            cluster_plot = cluster_df.copy()
             cluster_plot["cluster"] = cluster_labels.astype(str)
 
             fig_cluster = px.scatter(
                 cluster_plot,
-                x="daily_screen_time_hours",
-                y="sleep_hours",
+                x="daily_social_media_hours",
+                y="anxiety_level",
                 color="cluster",
-                size="social_media_hours",
-                title="Кластери користувачів"
+                size="stress_level",
+                title="Кластери підлітків за поведінковими показниками"
             )
             st.plotly_chart(fig_cluster, use_container_width=True)
 
+            st.markdown("**Центри кластерів:**")
             centers = pd.DataFrame(kmeans.cluster_centers_, columns=cluster_features)
             centers.index = [f"Cluster {i}" for i in range(len(centers))]
             st.dataframe(centers.style.format("{:.2f}"))
         else:
             st.warning("Недостатньо даних для кластеризації.")
-
-st.markdown("---")
-st.markdown("**Висновок:** додаток містить фільтри, таблицю, кілька типів графіків, регресійну модель і кластеризацію.")
